@@ -288,46 +288,9 @@ func createCallback(c *Config, wf WalkCallback) func(v dag.Vertex) (diags dag.Di
 					continue
 				}
 
-				errorSummaries := []string{
-					"Error in function call",
-					"Call to unknown function",
-					"Unknown variable",
-					"Invalid expanding argument value",
-					"Not enough function arguments",
-					"Too many function arguments",
-					"Invalid function argument",
-					"Inconsistent conditional result types",
-					"Null condition",
-					"Incorrect condition type",
-					"Null value as key",
-					"Incorrect key type",
-					"Ambiguous attribute key",
-					"Iteration over null value",
-					"Iteration over non-iterable value",
-					"Condition is null",
-					"Invalid 'for' condition",
-					"Invalid object key",
-					"Duplicate object key",
-					"Splat of null value",
-					"Invalid nested splat expressions",
-					"Function calls not allowed",
-					"Unsupported argument",
-					"Unsupported attribute",
-					"Unsupported block type",
-					"Missing required argument",
-					"Extraneous argument",
-					"Duplicate argument",
-					"Invalid expression",
-					"Invalid reference",
-					"Incorrect value type",
-					"Invalid value",
-					"Value out of range",
-					"Missing required block",
-					"Duplicate block",
-					"Invalid block",
-				}
-
-				if slices.Contains(errorSummaries, err.Summary) || duplicateBlockSummary.MatchString(err.Summary) {
+				if slices.Contains(fatalDiagnosticSummaries, err.Summary) ||
+					duplicateBlockSummary.MatchString(err.Summary) ||
+					isResolvedValueMismatch(err, bdy, ctx) {
 					parserErr.Level = errors.ParserErrorLevelError
 					return diags.Append(parserErr)
 				}
@@ -765,6 +728,95 @@ func validateAttribute(v reflect.Value, t reflect.Type, properties []string) err
 	}
 
 	return fmt.Errorf(`unable to find dependent attribute: "%s"`, properties[0])
+}
+
+// fatalDiagnosticSummaries are the decode diagnostics that mean the config is
+// wrong rather than not yet resolved. Everything else is tolerated: the first
+// walk decodes before the references are resolved.
+var fatalDiagnosticSummaries = []string{
+	"Error in function call",
+	"Call to unknown function",
+	"Unknown variable",
+	"Invalid expanding argument value",
+	"Not enough function arguments",
+	"Too many function arguments",
+	"Invalid function argument",
+	"Inconsistent conditional result types",
+	"Null condition",
+	"Incorrect condition type",
+	"Null value as key",
+	"Incorrect key type",
+	"Ambiguous attribute key",
+	"Iteration over null value",
+	"Iteration over non-iterable value",
+	"Condition is null",
+	"Invalid 'for' condition",
+	"Invalid object key",
+	"Duplicate object key",
+	"Splat of null value",
+	"Invalid nested splat expressions",
+	"Function calls not allowed",
+	"Unsupported argument",
+	"Unsupported attribute",
+	"Unsupported block type",
+	"Missing required argument",
+	"Extraneous argument",
+	"Duplicate argument",
+	"Invalid expression",
+	"Invalid reference",
+	"Incorrect value type",
+	"Invalid value",
+	"Value out of range",
+	"Missing required block",
+	"Duplicate block",
+	"Invalid block",
+}
+
+// unsuitableValueSummary is gohcl's summary for a value it could not convert.
+const unsuitableValueSummary = "Unsuitable value type"
+
+// isResolvedValueMismatch reports whether d is gohcl refusing a value nothing
+// later will change: an author writing the wrong type, not a reference this
+// walk has not reached. Worth separating because the conversion is all or
+// nothing — one non-string entry costs a map(string) field every key it has.
+func isResolvedValueMismatch(d *hcl.Diagnostic, bdy *hclsyntax.Body, ctx *hcl.EvalContext) bool {
+	if d.Summary != unsuitableValueSummary || d.Subject == nil {
+		return false
+	}
+
+	attr := attributeAt(bdy, *d.Subject)
+	if attr == nil {
+		return false
+	}
+
+	// Flagged rather than compared against cty.NilVal: == on a cty.Value panics
+	// once it holds a map, which is the very shape this is called for.
+	var val cty.Value
+	var evaluated bool
+	withContextLock(ctx, func() {
+		v, diags := attr.Expr.Value(ctx)
+		if !diags.HasErrors() {
+			val, evaluated = v, true
+		}
+	})
+
+	return evaluated && !val.IsNull() && val.IsWhollyKnown()
+}
+
+// attributeAt maps a diagnostic's range back to the attribute it was raised for.
+func attributeAt(bdy *hclsyntax.Body, rng hcl.Range) *hclsyntax.Attribute {
+	if bdy == nil {
+		return nil
+	}
+
+	for _, attr := range bdy.Attributes {
+		r := attr.Expr.Range()
+		if r.Filename == rng.Filename && r.ContainsOffset(rng.Start.Byte) {
+			return attr
+		}
+	}
+
+	return nil
 }
 
 // duplicateBlockSummary matches the gohcl diagnostic for a single block that
