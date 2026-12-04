@@ -731,9 +731,8 @@ func validateAttribute(v reflect.Value, t reflect.Type, properties []string) err
 }
 
 // fatalDiagnosticSummaries are the decode diagnostics that mean the config is
-// wrong rather than not yet resolved. A decode reporting one of these fails the
-// parse; every other diagnostic is tolerated, because the first walk decodes
-// before the references are resolved.
+// wrong rather than not yet resolved. Everything else is tolerated: the first
+// walk decodes before the references are resolved.
 var fatalDiagnosticSummaries = []string{
 	"Error in function call",
 	"Call to unknown function",
@@ -773,18 +772,13 @@ var fatalDiagnosticSummaries = []string{
 	"Invalid block",
 }
 
-// unsuitableValueSummary is gohcl's summary for a value it could not convert to
-// the field's Go type.
+// unsuitableValueSummary is gohcl's summary for a value it could not convert.
 const unsuitableValueSummary = "Unsuitable value type"
 
-// isResolvedValueMismatch reports whether d is gohcl refusing a value that is
-// already fully resolved, so no later pass will change it.
-//
-// It is the difference between an author writing the wrong type and a reference
-// this walk has not reached yet. The distinction matters because the conversion
-// is all-or-nothing: a map(string) field given one non-string entry keeps none
-// of its keys, so an `environment` holding a single list silently loses every
-// variable in it.
+// isResolvedValueMismatch reports whether d is gohcl refusing a value nothing
+// later will change: an author writing the wrong type, not a reference this
+// walk has not reached. Worth separating because the conversion is all or
+// nothing — one non-string entry costs a map(string) field every key it has.
 func isResolvedValueMismatch(d *hcl.Diagnostic, bdy *hclsyntax.Body, ctx *hcl.EvalContext) bool {
 	if d.Summary != unsuitableValueSummary || d.Subject == nil {
 		return false
@@ -809,8 +803,7 @@ func isResolvedValueMismatch(d *hcl.Diagnostic, bdy *hclsyntax.Body, ctx *hcl.Ev
 	return evaluated && !val.IsNull() && val.IsWhollyKnown()
 }
 
-// attributeAt returns the attribute of bdy whose value rng falls inside, so a
-// diagnostic can be traced back to the expression it was raised for.
+// attributeAt maps a diagnostic's range back to the attribute it was raised for.
 func attributeAt(bdy *hclsyntax.Body, rng hcl.Range) *hclsyntax.Attribute {
 	if bdy == nil {
 		return nil
