@@ -376,7 +376,7 @@ func (p *Parser) loadVariablesFromFile(ctx *hcl.EvalContext, path string) error 
 
 // setVariables allow variables to be set from a collection or environment variables
 // Precedence should be file, env, vars
-// A variable declared as a string keeps its override as typed
+// A variable declared as a string (type = string, or a string default when no type) keeps its override as typed
 func (p *Parser) setVariables(ctx *hcl.EvalContext, declared []types.Resource, vars map[string]string) {
 	declaredTypes := map[string]string{}
 
