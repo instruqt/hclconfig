@@ -339,7 +339,8 @@ func (p *Parser) parseFile(
 	}
 
 	// override default values for variables from environment or variables map
-	p.setVariables(ctx, variables)
+	declared, _ := c.FindResourcesByType(resources.TypeVariable)
+	p.setVariables(ctx, declared, variables)
 
 	errs := p.parseResourcesInFile(ctx, file, c, "", false, []string{})
 	if errs != nil {
@@ -375,7 +376,36 @@ func (p *Parser) loadVariablesFromFile(ctx *hcl.EvalContext, path string) error 
 
 // setVariables allow variables to be set from a collection or environment variables
 // Precedence should be file, env, vars
-func (p *Parser) setVariables(ctx *hcl.EvalContext, vars map[string]string) {
+// A variable declared as a string (type = string, or a string default when no type) keeps its override as typed
+func (p *Parser) setVariables(ctx *hcl.EvalContext, declared []types.Resource, vars map[string]string) {
+	byName := map[string]*resources.Variable{}
+
+	for _, r := range declared {
+		if v := r.(*resources.Variable); v.Meta.Module == "" {
+			byName[v.Meta.Name] = v
+		}
+	}
+
+	value := func(name, s string) cty.Value {
+		v, ok := byName[name]
+		if !ok {
+			return valueFromString(s)
+		}
+
+		t := hcl.ExprAsKeyword(v.Type)
+		if attr, ok := v.Default.(*hcl.Attribute); ok && t == "" {
+			if val, _ := attr.Expr.Value(ctx); val.Type() == cty.String {
+				t = "string"
+			}
+		}
+
+		if t == "string" {
+			return cty.StringVal(s)
+		}
+
+		return valueFromString(s)
+	}
+
 	// first any vars defined as environment variables
 	for _, e := range os.Environ() {
 		if strings.HasPrefix(e, p.options.VariableEnvPrefix) {
@@ -383,14 +413,14 @@ func (p *Parser) setVariables(ctx *hcl.EvalContext, vars map[string]string) {
 
 			if len(parts) == 2 {
 				key := strings.Replace(parts[0], p.options.VariableEnvPrefix, "", -1)
-				setContextVariable(ctx, key, valueFromString(parts[1]))
+				setContextVariable(ctx, key, value(key, parts[1]))
 			}
 		}
 	}
 
 	// then set vars
 	for k, v := range vars {
-		setContextVariable(ctx, k, valueFromString(v))
+		setContextVariable(ctx, k, value(k, v))
 	}
 }
 
