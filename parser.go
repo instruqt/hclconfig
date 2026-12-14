@@ -378,12 +378,18 @@ func (p *Parser) loadVariablesFromFile(ctx *hcl.EvalContext, path string) error 
 // Precedence should be file, env, vars
 // A variable declared as a string (type = string, or a string default when no type) keeps its override as typed
 func (p *Parser) setVariables(ctx *hcl.EvalContext, declared []types.Resource, vars map[string]string) {
-	declaredTypes := map[string]string{}
+	byName := map[string]*resources.Variable{}
 
 	for _, r := range declared {
-		v := r.(*resources.Variable)
-		if v.Meta.Module != "" {
-			continue
+		if v := r.(*resources.Variable); v.Meta.Module == "" {
+			byName[v.Meta.Name] = v
+		}
+	}
+
+	value := func(name, s string) cty.Value {
+		v, ok := byName[name]
+		if !ok {
+			return valueFromString(s)
 		}
 
 		t := hcl.ExprAsKeyword(v.Type)
@@ -393,16 +399,11 @@ func (p *Parser) setVariables(ctx *hcl.EvalContext, declared []types.Resource, v
 			}
 		}
 
-		declaredTypes[v.Meta.Name] = t
-	}
-
-	value := func(name, v string) cty.Value {
-		switch declaredTypes[name] {
-		case "string":
-			return cty.StringVal(v)
-		default:
-			return valueFromString(v)
+		if t == "string" {
+			return cty.StringVal(s)
 		}
+
+		return valueFromString(s)
 	}
 
 	// first any vars defined as environment variables
