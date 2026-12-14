@@ -339,7 +339,8 @@ func (p *Parser) parseFile(
 	}
 
 	// override default values for variables from environment or variables map
-	p.setVariables(ctx, c, variables)
+	declared, _ := c.FindResourcesByType(resources.TypeVariable)
+	p.setVariables(ctx, declared, variables)
 
 	errs := p.parseResourcesInFile(ctx, file, c, "", false, []string{})
 	if errs != nil {
@@ -376,10 +377,9 @@ func (p *Parser) loadVariablesFromFile(ctx *hcl.EvalContext, path string) error 
 // setVariables allow variables to be set from a collection or environment variables
 // Precedence should be file, env, vars
 // A variable declared as a string keeps its override as typed
-func (p *Parser) setVariables(ctx *hcl.EvalContext, c *Config, vars map[string]string) {
+func (p *Parser) setVariables(ctx *hcl.EvalContext, declared []types.Resource, vars map[string]string) {
 	asText := map[string]bool{}
 
-	declared, _ := c.FindResourcesByType(resources.TypeVariable)
 	for _, r := range declared {
 		v := r.(*resources.Variable)
 		if v.Meta.Module != "" {
