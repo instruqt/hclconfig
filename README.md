@@ -516,6 +516,10 @@ export HCL_VAR_username="nic"
 
 The prefix for environment variables can be changed in the `ParserOptions`.
 
+An override of a variable declared with `type = string`, or with no `type` and a
+string default, keeps its text as typed. Any other override is read as a whole
+number, then a bool, then a string.
+
 Note: variables can contain interpolated references for other resources as
 the are not parsed by the graph and are parsed before any other resource.
 

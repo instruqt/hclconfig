@@ -1675,3 +1675,127 @@ func TestValidateLabelRejectsInvalidCharacters(t *testing.T) {
 	err = validateLabel("user name", "user")
 	require.Error(t, err)
 }
+
+func TestVariableOverrideKeepsDeclaredType(t *testing.T) {
+	const res = `resource "container" "c" { default = variable.x }`
+
+	tests := []struct {
+		name string
+		hcl  string
+		vars map[string]string
+		env  map[string]string
+		want string
+	}{
+		{
+			name: "string type keeps leading zeros",
+			hcl:  `variable "x" { type = string }`,
+			vars: map[string]string{"x": "01234"},
+			want: "01234",
+		},
+		{
+			name: "string type keeps a bool word",
+			hcl:  `variable "x" { type = string }`,
+			vars: map[string]string{"x": "T"},
+			want: "T",
+		},
+		{
+			name: "string default keeps leading zeros",
+			hcl:  `variable "x" { default = "a" }`,
+			vars: map[string]string{"x": "007"},
+			want: "007",
+		},
+		{
+			name: "string type from the environment keeps leading zeros",
+			hcl:  `variable "x" { type = string }`,
+			env:  map[string]string{"HCL_VAR_x": "01234"},
+			want: "01234",
+		},
+		{
+			name: "number default is still read as a number",
+			hcl:  `variable "x" { default = 1 }`,
+			vars: map[string]string{"x": "007"},
+			want: "7",
+		},
+		{
+			name: "bool type is still read as a bool",
+			hcl:  `variable "x" { type = bool }`,
+			vars: map[string]string{"x": "T"},
+			want: "true",
+		},
+		{
+			name: "no type and no default is still guessed",
+			hcl:  `variable "x" {}`,
+			vars: map[string]string{"x": "007"},
+			want: "7",
+		},
+		{
+			name: "type wins over a string default",
+			hcl: `variable "x" {
+  type    = number
+  default = "5"
+}`,
+			vars: map[string]string{"x": "007"},
+			want: "7",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+
+			o := DefaultOptions()
+			o.Variables = tc.vars
+
+			c, err := setupParser(t, o).ParseFile(CreateTestFile(t, tc.hcl+"\n"+res+"\n"))
+			require.NoError(t, err)
+
+			r, err := c.FindResource("resource.container.c")
+			require.NoError(t, err)
+
+			require.Equal(t, tc.want, r.(*structs.Container).Default)
+		})
+	}
+
+	t.Run("variable declared in a later file", func(t *testing.T) {
+		dir := t.TempDir()
+
+		// ReadDir sorts by name, so the variable file is parsed second
+		writeHCL(t, dir, "a.hcl", res)
+		writeHCL(t, dir, "b.hcl", `variable "x" { type = string }`)
+
+		o := DefaultOptions()
+		o.Variables = map[string]string{"x": "01234"}
+
+		c, err := setupParser(t, o).ParseDirectory(dir)
+		require.NoError(t, err)
+
+		r, err := c.FindResource("resource.container.c")
+		require.NoError(t, err)
+
+		require.Equal(t, "01234", r.(*structs.Container).Default)
+	})
+
+	t.Run("a module's variable does not change the type of the parent's", func(t *testing.T) {
+		dir := t.TempDir()
+
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "m"), 0o755))
+		writeHCL(t, filepath.Join(dir, "m"), "main.hcl", `variable "x" { type = string }`)
+
+		// ReadDir sorts by name, so the module is merged before b.hcl is parsed
+		writeHCL(t, dir, "a.hcl", `module "m" { source = "./m" }`)
+		writeHCL(t, dir, "b.hcl", `variable "x" { type = number }`+"\n"+res)
+
+		o := DefaultOptions()
+		o.Variables = map[string]string{"x": "007"}
+
+		c, err := setupParser(t, o).ParseDirectory(dir)
+		require.NoError(t, err)
+
+		r, err := c.FindResource("resource.container.c")
+		require.NoError(t, err)
+
+		require.Equal(t, "7", r.(*structs.Container).Default)
+	})
+}

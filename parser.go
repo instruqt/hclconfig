@@ -339,7 +339,7 @@ func (p *Parser) parseFile(
 	}
 
 	// override default values for variables from environment or variables map
-	p.setVariables(ctx, variables)
+	p.setVariables(ctx, c, variables)
 
 	errs := p.parseResourcesInFile(ctx, file, c, "", false, []string{})
 	if errs != nil {
@@ -375,7 +375,36 @@ func (p *Parser) loadVariablesFromFile(ctx *hcl.EvalContext, path string) error 
 
 // setVariables allow variables to be set from a collection or environment variables
 // Precedence should be file, env, vars
-func (p *Parser) setVariables(ctx *hcl.EvalContext, vars map[string]string) {
+// A variable declared as a string keeps its override as typed
+func (p *Parser) setVariables(ctx *hcl.EvalContext, c *Config, vars map[string]string) {
+	asText := map[string]bool{}
+
+	declared, _ := c.FindResourcesByType(resources.TypeVariable)
+	for _, r := range declared {
+		v := r.(*resources.Variable)
+		if v.Meta.Module != "" {
+			continue
+		}
+
+		switch hcl.ExprAsKeyword(v.Type) {
+		case "string":
+			asText[v.Meta.Name] = true
+		case "":
+			if attr, ok := v.Default.(*hcl.Attribute); ok {
+				val, _ := attr.Expr.Value(ctx)
+				asText[v.Meta.Name] = val.Type() == cty.String
+			}
+		}
+	}
+
+	value := func(name, v string) cty.Value {
+		if asText[name] {
+			return cty.StringVal(v)
+		}
+
+		return valueFromString(v)
+	}
+
 	// first any vars defined as environment variables
 	for _, e := range os.Environ() {
 		if strings.HasPrefix(e, p.options.VariableEnvPrefix) {
@@ -383,14 +412,14 @@ func (p *Parser) setVariables(ctx *hcl.EvalContext, vars map[string]string) {
 
 			if len(parts) == 2 {
 				key := strings.Replace(parts[0], p.options.VariableEnvPrefix, "", -1)
-				setContextVariable(ctx, key, valueFromString(parts[1]))
+				setContextVariable(ctx, key, value(key, parts[1]))
 			}
 		}
 	}
 
 	// then set vars
 	for k, v := range vars {
-		setContextVariable(ctx, k, valueFromString(v))
+		setContextVariable(ctx, k, value(k, v))
 	}
 }
 
