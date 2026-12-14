@@ -1679,6 +1679,13 @@ func TestValidateLabelRejectsInvalidCharacters(t *testing.T) {
 func TestVariableOverrideKeepsDeclaredType(t *testing.T) {
 	const res = `resource "container" "c" { default = variable.x }`
 
+	defaultOf := func(t *testing.T, c *Config, id string) string {
+		r, err := c.FindResource(id)
+		require.NoError(t, err)
+
+		return r.(*structs.Container).Default
+	}
+
 	tests := []struct {
 		name string
 		hcl  string
@@ -1751,10 +1758,7 @@ func TestVariableOverrideKeepsDeclaredType(t *testing.T) {
 			c, err := setupParser(t, o).ParseFile(CreateTestFile(t, tc.hcl+"\n"+res+"\n"))
 			require.NoError(t, err)
 
-			r, err := c.FindResource("resource.container.c")
-			require.NoError(t, err)
-
-			require.Equal(t, tc.want, r.(*structs.Container).Default)
+			require.Equal(t, tc.want, defaultOf(t, c, "resource.container.c"))
 		})
 	}
 
@@ -1771,21 +1775,18 @@ func TestVariableOverrideKeepsDeclaredType(t *testing.T) {
 		c, err := setupParser(t, o).ParseDirectory(dir)
 		require.NoError(t, err)
 
-		r, err := c.FindResource("resource.container.c")
-		require.NoError(t, err)
-
-		require.Equal(t, "01234", r.(*structs.Container).Default)
+		require.Equal(t, "01234", defaultOf(t, c, "resource.container.c"))
 	})
 
-	t.Run("a module's variable does not change the type of the parent's", func(t *testing.T) {
+	t.Run("a module's variables keep their own types", func(t *testing.T) {
 		dir := t.TempDir()
 
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, "m"), 0o755))
-		writeHCL(t, filepath.Join(dir, "m"), "main.hcl", `variable "x" { type = string }`)
+		writeHCL(t, filepath.Join(dir, "m"), "main.hcl", `variable "x" { type = string }`+"\n"+res)
 
 		// ReadDir sorts by name, so the module is merged before b.hcl is parsed
-		writeHCL(t, dir, "a.hcl", `module "m" { source = "./m" }`)
-		writeHCL(t, dir, "b.hcl", `variable "x" { type = number }`+"\n"+res)
+		writeHCL(t, dir, "a.hcl", `variable "x" { type = number }`+"\n"+`module "m" { source = "./m" }`)
+		writeHCL(t, dir, "b.hcl", res)
 
 		o := DefaultOptions()
 		o.Variables = map[string]string{"x": "007"}
@@ -1793,9 +1794,7 @@ func TestVariableOverrideKeepsDeclaredType(t *testing.T) {
 		c, err := setupParser(t, o).ParseDirectory(dir)
 		require.NoError(t, err)
 
-		r, err := c.FindResource("resource.container.c")
-		require.NoError(t, err)
-
-		require.Equal(t, "7", r.(*structs.Container).Default)
+		require.Equal(t, "7", defaultOf(t, c, "resource.container.c"))
+		require.Equal(t, "007", defaultOf(t, c, "module.m.resource.container.c"))
 	})
 }
