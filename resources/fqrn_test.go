@@ -323,3 +323,26 @@ func TestFQRNAppedDoesNothingWhenNoParent(t *testing.T) {
 	new := fqrn.AppendParentModule("")
 	require.Equal(t, "module.module1.output.mine", new.String())
 }
+
+func TestParseFQRNModuleResourceAttributeContainingKeyword(t *testing.T) {
+	tests := []struct {
+		in, module, typ, name, attr string
+	}{
+		{"module.saas-base.resource.exec.onboarding.output.AUTH_TOKEN", "saas-base", "exec", "onboarding", "output.AUTH_TOKEN"},
+		{"module.m1.m2.resource.exec.onboarding.output.TOKEN", "m1.m2", "exec", "onboarding", "output.TOKEN"},
+		{"module.m1.resource.container.c.local.variable.resource.x", "m1", "container", "c", "local.variable.resource.x"},
+		{"module.output.output.value", "output", "output", "value", ""},
+		{"module.resource.resource.container.c.id", "resource", "container", "c", "id"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			fqrn, err := ParseFQRN(tt.in)
+			require.NoError(t, err)
+			require.Equal(t, tt.module, fqrn.Module)
+			require.Equal(t, tt.typ, fqrn.Type)
+			require.Equal(t, tt.name, fqrn.Resource)
+			require.Equal(t, tt.attr, fqrn.Attribute)
+			require.Equal(t, tt.in, fqrn.String())
+		})
+	}
+}
