@@ -71,6 +71,52 @@ module "module" {
 	assert.Equal(t, "module", r.Metadata().Module)
 }
 
+// Inside a module, a reference is resolved with the module path added in front
+// of it. Here that path ends in a module named output, and the reference itself
+// reads an attribute under output, so the full id holds the word output twice.
+// Each must keep its own meaning.
+func TestParseNestedModuleNamedAfterAKeywordReadsAnOutputAttribute(t *testing.T) {
+	p := setupParser(t)
+
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "parent", "child"), 0o755))
+	writeHCL(t, filepath.Join(dir, "parent", "child"), "main.hcl", `
+resource "container" "onboarding" {
+  command = ["echo"]
+
+  output = {
+    TOKEN = "abc123"
+  }
+}
+
+resource "container" "consumer" {
+  command = ["echo"]
+
+  env = {
+    TOKEN = resource.container.onboarding.output.TOKEN
+  }
+}
+`)
+	writeHCL(t, filepath.Join(dir, "parent"), "main.hcl", `
+module "output" {
+  source = "./child"
+}
+`)
+
+	path := writeHCL(t, dir, "lab.hcl", `
+module "parent" {
+  source = "./parent"
+}
+`)
+
+	c, err := p.ParseFile(path)
+	require.NoError(t, err)
+
+	r, err := c.FindResource("module.parent.output.resource.container.consumer")
+	require.NoError(t, err)
+	assert.Equal(t, "abc123", r.(*structs.Container).Env["TOKEN"])
+}
+
 // A variable is named by its one label. Reading that label without checking it
 // is there crashed the parser — on a block an author is part way through
 // writing, which is when they most need to be told what is missing.

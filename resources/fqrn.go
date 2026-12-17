@@ -57,10 +57,7 @@ func ParseFQRN(fqrn string) (*FQRN, error) {
 	attribute := ""
 
 	// first split on the resource, module, or output
-	// the module part is non-greedy so an attribute path that contains
-	// a keyword, such as resource.exec.name.output.KEY, is not mistaken
-	// for the start of the reference
-	r := regexp.MustCompile(`^(module\.(?P<modules>.*?)\.)?(?:(?P<resource>(resource|output|local|variable))\.(?P<attributes>(.*)))|(?P<onlymodules>.*)`)
+	r := regexp.MustCompile(`^(module.(?P<modules>.*)\.)?(?:(?P<resource>(resource|output|local|variable))\.(?P<attributes>(.*)))|(?P<onlymodules>.*)`)
 	match := r.FindStringSubmatch(fqrn)
 	results := map[string]string{}
 	for i, name := range match {

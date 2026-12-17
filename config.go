@@ -88,6 +88,15 @@ func (c *Config) findResource(path string) (types.Resource, error) {
 		return nil, err
 	}
 
+	return c.findResourceByFQRN(*fqdn)
+}
+
+// findResourceByFQRN finds a resource from a reference that is already split
+// into its parts. Module names and attribute paths can both contain the words
+// resource, output, local and variable, so once a reference has a module prefix
+// its string form can be split more than one way. Look it up from its parts
+// instead of parsing it again.
+func (c *Config) findResourceByFQRN(fqdn resources.FQRN) (types.Resource, error) {
 	// this is an internal error and should not happen unless there is an issue with a provider
 	// there was, hence why we are here
 	if c.Resources == nil {
@@ -122,12 +131,16 @@ func (c *Config) FindRelativeResource(path string, parentModule string) (types.R
 		fqdn.Module = mod
 	}
 
-	r, err := c.findResource(fqdn.String())
-	if err != nil {
-		return nil, err
-	}
+	return c.findResourceByFQRN(*fqdn)
+}
 
-	return r, nil
+// FindResourceByFQRN finds a resource from a reference that is already split
+// into its parts, without parsing it again.
+func (c *Config) FindResourceByFQRN(fqdn resources.FQRN) (types.Resource, error) {
+	c.sync.Lock()
+	defer c.sync.Unlock()
+
+	return c.findResourceByFQRN(fqdn)
 }
 
 // FindResourcesByType returns the resources from the given type
