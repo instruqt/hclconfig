@@ -79,7 +79,7 @@ func doYaLikeDAGs(c *Config) (*dag.AcyclicGraph, error) {
 				// "module.module1.module2.resource.container.mine.id"
 				relFQDN := fqdn.AppendParentModule(resource.Metadata().Module)
 
-				if _, err := c.FindResource(relFQDN.String()); err != nil {
+				if _, err := c.FindResourceByFQRN(relFQDN); err != nil {
 					if isLink {
 						continue
 					}
@@ -105,7 +105,7 @@ func doYaLikeDAGs(c *Config) (*dag.AcyclicGraph, error) {
 				// "module.module1.module2.resource.container.mine.id"
 				relFQDN := fqdn.AppendParentModule(resource.Metadata().Module)
 
-				dep, err := c.FindResource(relFQDN.String())
+				dep, err := c.FindResourceByFQRN(relFQDN)
 				if err != nil {
 					if isLink {
 						continue

@@ -1798,3 +1798,17 @@ func TestVariableOverrideKeepsDeclaredType(t *testing.T) {
 		require.Equal(t, "007", defaultOf(t, c, "module.m.resource.container.c"))
 	})
 }
+
+func TestParseModuleOutputReferencingResourceOutputAttribute(t *testing.T) {
+	absoluteFolderPath, err := filepath.Abs("./test_fixtures/module_resource_output/main.hcl")
+	require.NoError(t, err)
+
+	p := setupParser(t)
+
+	c, err := p.ParseFile(absoluteFolderPath)
+	require.NoError(t, err)
+
+	r, err := c.FindResource("resource.container.consumer")
+	require.NoError(t, err)
+	require.Equal(t, "abc123", r.(*structs.Container).Env["TOKEN"])
+}
